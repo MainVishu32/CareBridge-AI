@@ -52,6 +52,8 @@ interface AuthContextType {
   // Healthcare Database Operations
   markMedicationTaken: (id: string) => Promise<{ success: boolean; error?: string }>;
   addMedication: (med: Omit<Medication, 'id'>) => Promise<{ success: boolean; error?: string }>;
+  updateMedication: (med: Medication) => Promise<{ success: boolean; error?: string }>;
+  deleteMedication: (id: string) => Promise<{ success: boolean; error?: string }>;
   addAppointment: (apt: Omit<Appointment, 'id'>) => Promise<{ success: boolean; error?: string }>;
   markNotificationAsRead: (id: string) => Promise<void>;
 
@@ -171,7 +173,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch (err: unknown) {
       console.error('Error loading healthcare profile details from database:', err);
-      setError('Unable to load secure care profile data. Please refresh and try again.');
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+      setError(`Unable to load secure care profile data.${detail}`);
     }
   }
 
@@ -374,8 +377,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const markMedicationTaken = async (id: string) => {
     if (!elderlyProfile) return { success: false, error: 'No active profile' };
 
+    const targetMed = medications.find(med => med.id === id);
     const res = await dbService.logMedicationDose({
       medicationId: id,
+      scheduleId: targetMed?.scheduleId,
       elderlyProfileId: elderlyProfile.id,
       status: 'taken',
       loggedBy: user?.id,
@@ -383,9 +388,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (res.success) {
       setMedications(prev =>
-        prev.map(med =>
-          med.id === id ? { ...med, status: 'taken' as const, remainingCount: Math.max(0, med.remainingCount - 1) } : med
-        )
+        prev.map(med => {
+          if (med.id !== id) return med;
+          const nextCount = Math.max(0, med.remainingCount - 1);
+          const threshold = med.refillThreshold ?? 5;
+          return {
+            ...med,
+            status: 'taken' as const,
+            remainingCount: nextCount,
+            refillNeeded: nextCount <= threshold,
+          };
+        })
       );
     }
     return res;
@@ -403,15 +416,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       prescribingDoctor: med.prescribingDoctor,
       pillColor: med.pillColor,
       remainingCount: med.remainingCount,
+      refillThreshold: med.refillThreshold,
       scheduleTime: med.scheduleTime,
       timeOfDay: med.timeOfDay,
     }, user?.id);
 
     if (res.data) {
-      setMedications(prev => [res.data!, ...prev]);
+      setMedications(prev => [...prev, res.data!]);
       return { success: true };
     }
-    return { success: false, error: res.error };
+    return { success: false, error: res.error || 'Failed to save medication.' };
+  };
+
+  const updateMedication = async (med: Medication) => {
+    if (!elderlyProfile) return { success: false, error: 'No active profile' };
+
+    const res = await dbService.updateMedication({
+      id: med.id,
+      elderlyProfileId: elderlyProfile.id,
+      scheduleId: med.scheduleId,
+      name: med.name,
+      dosage: med.dosage,
+      purpose: med.purpose,
+      instructions: med.instructions,
+      prescribingDoctor: med.prescribingDoctor,
+      pillColor: med.pillColor,
+      remainingCount: med.remainingCount,
+      refillThreshold: med.refillThreshold,
+      scheduleTime: med.scheduleTime,
+      timeOfDay: med.timeOfDay,
+    }, user?.id);
+
+    if (res.data) {
+      setMedications(prev => prev.map(existing => existing.id === med.id ? res.data! : existing));
+      return { success: true };
+    }
+    return { success: false, error: res.error || 'Failed to update medication.' };
+  };
+
+  const deleteMedication = async (id: string) => {
+    if (!elderlyProfile) return { success: false, error: 'No active profile' };
+
+    const res = await dbService.deleteMedication(id, elderlyProfile.id, user?.id);
+    if (res.success) {
+      setMedications(prev => prev.filter(med => med.id !== id));
+    }
+    return res;
   };
 
   const addAppointment = async (apt: Omit<Appointment, 'id'>) => {
@@ -485,6 +535,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         refreshProfileData,
         markMedicationTaken,
         addMedication,
+        updateMedication,
+        deleteMedication,
         addAppointment,
         markNotificationAsRead,
         isOwner,

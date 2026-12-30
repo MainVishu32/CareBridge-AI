@@ -28,6 +28,8 @@ const AppContent: React.FC = () => {
     appointments: dbAppointments,
     markMedicationTaken,
     addMedication,
+    updateMedication,
+    deleteMedication,
     addAppointment
   } = useAuth();
 
@@ -86,21 +88,28 @@ const AppContent: React.FC = () => {
   };
 
   const handleMarkMedTaken = async (id: string) => {
-    if (user) {
-      await markMedicationTaken(id);
-    }
+    if (!user) return { success: false, error: 'Please sign in first.' };
+    return markMedicationTaken(id);
   };
 
   const handleAddMedication = async (newMed: Omit<Medication, 'id'>) => {
-    if (user) {
-      await addMedication(newMed);
-    }
+    if (!user) return { success: false, error: 'Please sign in first.' };
+    return addMedication(newMed);
+  };
+
+  const handleUpdateMedication = async (updatedMed: Medication) => {
+    if (!user) return { success: false, error: 'Please sign in first.' };
+    return updateMedication(updatedMed);
+  };
+
+  const handleDeleteMedication = async (id: string) => {
+    if (!user) return { success: false, error: 'Please sign in first.' };
+    return deleteMedication(id);
   };
 
   const handleAddAppointment = async (newApt: Omit<Appointment, 'id'>) => {
-    if (user) {
-      await addAppointment(newApt);
-    }
+    if (!user) return { success: false, error: 'Please sign in first.' };
+    return addAppointment(newApt);
   };
 
   const handleUpdateEmergencyContact = (name: string, phone: string, relation: string) => {
@@ -157,6 +166,8 @@ const AppContent: React.FC = () => {
             onUpdateAccessibility={(updates) => setAccessibility(prev => ({ ...prev, ...updates }))}
             onMarkMedTaken={handleMarkMedTaken}
             onAddMedication={handleAddMedication}
+            onUpdateMedication={handleUpdateMedication}
+            onDeleteMedication={handleDeleteMedication}
             onAddAppointment={handleAddAppointment}
             onUpdateEmergencyContact={handleUpdateEmergencyContact}
           />

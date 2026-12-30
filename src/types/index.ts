@@ -235,6 +235,22 @@ export interface CreateMedicationInput {
   timeOfDay: MedicationTimeOfDay;
 }
 
+export interface UpdateMedicationInput {
+  id: string;
+  elderlyProfileId: string;
+  scheduleId?: string;
+  name: string;
+  dosage: string;
+  purpose?: string;
+  instructions?: string;
+  prescribingDoctor?: string;
+  pillColor?: string;
+  remainingCount?: number;
+  refillThreshold?: number;
+  scheduleTime: string;
+  timeOfDay: MedicationTimeOfDay;
+}
+
 export interface CreateAppointmentInput {
   elderlyProfileId: string;
   title: string;
@@ -285,6 +301,7 @@ export interface CreateActivityLogInput {
 export interface Medication {
   id: string;
   elderlyProfileId?: string;
+  scheduleId?: string;
   name: string;
   dosage: string;
   scheduleTime: string; // e.g., "08:00 AM"
@@ -294,6 +311,7 @@ export interface Medication {
   status: 'taken' | 'pending' | 'missed';
   pillColor: string;
   remainingCount: number;
+  refillThreshold?: number;
   refillNeeded: boolean;
   prescribingDoctor: string;
 }

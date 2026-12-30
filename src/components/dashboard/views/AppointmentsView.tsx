@@ -8,23 +8,27 @@ import {
   Video, 
   FileText, 
   CheckCircle,
-  X
+  X,
+  AlertCircle
 } from 'lucide-react';
 import { Card } from '../../common/Card';
 import { Button } from '../../common/Button';
 import { Badge } from '../../common/Badge';
 import { Input } from '../../common/Input';
 import { Appointment } from '../../../types';
+import { useAuth } from '../../../context/AuthContext';
+import { normalizeDateToISO, normalizeTimeTo24Hour } from '../../../services/dbService';
 
 interface AppointmentsViewProps {
   appointments: Appointment[];
-  onAddAppointment: (apt: Omit<Appointment, 'id'>) => void;
+  onAddAppointment: (apt: Omit<Appointment, 'id'>) => Promise<{ success: boolean; error?: string }>;
 }
 
 export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   appointments,
   onAddAppointment,
 }) => {
+  const { canManageActivities } = useAuth();
   const [showAddModal, setShowAddModal] = useState(false);
 
   // New Appointment Form State
@@ -34,38 +38,71 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
   const [clinicName, setClinicName] = useState('');
   const [address, setAddress] = useState('');
   const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
+  const [time, setTime] = useState('10:00');
   const [type, setType] = useState<'In-person' | 'Telehealth'>('In-person');
   const [transportArranged, setTransportArranged] = useState(false);
   const [notes, setNotes] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!doctorName.trim() || !date.trim()) return;
+    if (isSubmitting) return;
 
-    onAddAppointment({
-      title: title || `${doctorName} Consultation`,
-      doctorName,
-      specialty: specialty || 'General Care',
-      clinicName: clinicName || 'Health Center',
-      address: type === 'Telehealth' ? 'Virtual Video Link' : (address || 'Clinic Office'),
-      date,
-      time: time || '10:00 AM',
-      type,
-      transportArranged,
-      notes,
-      status: 'upcoming',
-    });
+    setFormError(null);
+    if (!doctorName.trim() || !date.trim()) {
+      setFormError('Doctor name and appointment date are required.');
+      return;
+    }
 
-    setTitle('');
-    setDoctorName('');
-    setSpecialty('');
-    setClinicName('');
-    setAddress('');
-    setDate('');
-    setTime('');
-    setNotes('');
-    setShowAddModal(false);
+    if (!normalizeDateToISO(date)) {
+      setFormError('Please select a valid appointment date.');
+      return;
+    }
+
+    if (!normalizeTimeTo24Hour(time || '10:00')) {
+      setFormError('Please select a valid appointment time.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const result = await onAddAppointment({
+        title: title.trim() || `${doctorName.trim()} Consultation`,
+        doctorName: doctorName.trim(),
+        specialty: specialty.trim() || 'General Care',
+        clinicName: clinicName.trim() || 'Health Center',
+        address: type === 'Telehealth' ? 'Virtual Video Link' : (address.trim() || 'Clinic Office'),
+        date: date.trim(),
+        time: time.trim() || '10:00',
+        type,
+        transportArranged,
+        notes: notes.trim(),
+        status: 'upcoming',
+      });
+
+      if (!result.success) {
+        setFormError(result.error || 'Failed to schedule appointment. Please try again.');
+        return;
+      }
+
+      setTitle('');
+      setDoctorName('');
+      setSpecialty('');
+      setClinicName('');
+      setAddress('');
+      setDate('');
+      setTime('10:00');
+      setNotes('');
+      setTransportArranged(false);
+      setShowAddModal(false);
+      setSuccessMessage('Appointment scheduled successfully.');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unexpected error while scheduling appointment.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -82,16 +119,39 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          size="md"
-          icon={<Plus className="w-5 h-5" />}
-          onClick={() => setShowAddModal(true)}
-          className="shadow-sm"
-        >
-          Schedule Appointment
-        </Button>
+        {canManageActivities && (
+          <Button
+            variant="primary"
+            size="md"
+            icon={<Plus className="w-5 h-5" />}
+            onClick={() => {
+              setFormError(null);
+              setSuccessMessage(null);
+              setShowAddModal(true);
+            }}
+            className="shadow-sm"
+          >
+            Schedule Appointment
+          </Button>
+        )}
       </div>
+
+      {successMessage && (
+        <div role="status" className="p-4 rounded-2xl bg-sage-50 border border-sage-300 text-sage-800 text-sm font-semibold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle className="w-5 h-5 text-sage-600 shrink-0" />
+            <span>{successMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSuccessMessage(null)}
+            className="p-1 rounded-lg hover:bg-black/5"
+            aria-label="Dismiss notification"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Appointment Cards Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -199,12 +259,21 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 </div>
               </div>
               <button
+                type="button"
+                disabled={isSubmitting}
                 onClick={() => setShowAddModal(false)}
-                className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100"
+                className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 disabled:opacity-50"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {formError && (
+              <div role="alert" className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <span>{formError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <Input
@@ -233,16 +302,17 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
               <div className="grid grid-cols-2 gap-4">
                 <Input
                   label="Date"
-                  placeholder="e.g. Dec 12, 2026"
+                  type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   required
                 />
                 <Input
                   label="Time"
-                  placeholder="e.g. 10:30 AM"
+                  type="time"
                   value={time}
                   onChange={(e) => setTime(e.target.value)}
+                  required
                 />
               </div>
 
@@ -302,6 +372,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 <Button
                   type="button"
                   variant="outline"
+                  disabled={isSubmitting}
                   onClick={() => setShowAddModal(false)}
                 >
                   Cancel
@@ -309,9 +380,10 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 <Button
                   type="submit"
                   variant="primary"
+                  disabled={isSubmitting}
                   className="font-bold"
                 >
-                  Save Appointment
+                  {isSubmitting ? 'Saving...' : 'Save Appointment'}
                 </Button>
               </div>
             </form>

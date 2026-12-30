@@ -26,9 +26,11 @@ interface DashboardLayoutProps {
   vitals: HealthMetric[];
   accessibility: AccessibilitySettings;
   onUpdateAccessibility: (settings: Partial<AccessibilitySettings>) => void;
-  onMarkMedTaken: (id: string) => void;
-  onAddMedication: (med: Omit<Medication, 'id'>) => void;
-  onAddAppointment: (apt: Omit<Appointment, 'id'>) => void;
+  onMarkMedTaken: (id: string) => Promise<{ success: boolean; error?: string }>;
+  onAddMedication: (med: Omit<Medication, 'id'>) => Promise<{ success: boolean; error?: string }>;
+  onUpdateMedication: (med: Medication) => Promise<{ success: boolean; error?: string }>;
+  onDeleteMedication: (id: string) => Promise<{ success: boolean; error?: string }>;
+  onAddAppointment: (apt: Omit<Appointment, 'id'>) => Promise<{ success: boolean; error?: string }>;
   onUpdateEmergencyContact: (name: string, phone: string, relation: string) => void;
 }
 
@@ -40,6 +42,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   onUpdateAccessibility,
   onMarkMedTaken,
   onAddMedication,
+  onUpdateMedication,
+  onDeleteMedication,
   onAddAppointment,
   onUpdateEmergencyContact,
 }) => {
@@ -225,6 +229,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 medications={medications}
                 onMarkTaken={onMarkMedTaken}
                 onAddMedication={onAddMedication}
+                onUpdateMedication={onUpdateMedication}
+                onDeleteMedication={onDeleteMedication}
               />
             )}
 
