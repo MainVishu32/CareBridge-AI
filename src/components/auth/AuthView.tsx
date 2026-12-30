@@ -30,10 +30,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
   onSuccess,
   onBackToLanding,
 }) => {
-  const { user, signIn, signUp, signInWithPasscode, verifyInvitation, acceptInvitation, error: authError } = useAuth();
+  const { user, signIn, signUp, signInWithPasscode, signOut, verifyInvitation, acceptInvitation, error: authError } = useAuth();
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [selectedRole, setSelectedRole] = useState<UserRole>('elderly');
+  const [persistSession, setPersistSession] = useState(false);
   
   // Standard Form State
   const [email, setEmail] = useState('');
@@ -50,6 +51,30 @@ export const AuthView: React.FC<AuthViewProps> = ({
   useEffect(() => () => {
     if (redirectTimer.current) clearTimeout(redirectTimer.current);
   }, []);
+
+  useEffect(() => {
+    setMode(initialMode);
+    setPassword('');
+    setLocalError(null);
+    setSuccessMessage(null);
+  }, [initialMode]);
+
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setPassword('');
+    setLocalError(null);
+    setSuccessMessage(null);
+  };
+
+  const handleSwitchAccount = async () => {
+    await signOut();
+    setEmail('');
+    setPassword('');
+    setInviteCode('');
+    setLocalError(null);
+    setSuccessMessage(null);
+    setMode('login');
+  };
 
   const displayError = localError || authError;
 
@@ -82,7 +107,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
     setIsSubmitting(true);
     try {
       if (mode === 'login') {
-        const result = await signIn(email.trim(), password);
+        const result = await signIn(email.trim(), password, persistSession);
         if (!result.success) {
           setLocalError(result.error || 'Authentication failed. Please check credentials.');
           return;
@@ -197,7 +222,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         <div className="grid grid-cols-4 p-1.5 bg-slate-200/80 rounded-2xl border border-slate-300 gap-1 text-xs sm:text-sm">
           <button
             type="button"
-            onClick={() => { setMode('passcode'); setLocalError(null); }}
+            onClick={() => switchMode('passcode')}
             className={`flex items-center justify-center gap-1 py-2 rounded-xl font-bold transition-all ${
               mode === 'passcode'
                 ? 'bg-white text-brand-700 shadow-sm'
@@ -210,7 +235,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
           <button
             type="button"
-            onClick={() => { setMode('login'); setLocalError(null); }}
+            onClick={() => switchMode('login')}
             className={`flex items-center justify-center gap-1 py-2 rounded-xl font-bold transition-all ${
               mode === 'login'
                 ? 'bg-white text-brand-700 shadow-sm'
@@ -223,7 +248,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
           <button
             type="button"
-            onClick={() => { setMode('register'); setLocalError(null); }}
+            onClick={() => switchMode('register')}
             className={`flex items-center justify-center gap-1 py-2 rounded-xl font-bold transition-all ${
               mode === 'register'
                 ? 'bg-white text-brand-700 shadow-sm'
@@ -236,7 +261,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
           <button
             type="button"
-            onClick={() => { setMode('invitation'); setLocalError(null); }}
+            onClick={() => switchMode('invitation')}
             className={`flex items-center justify-center gap-1 py-2 rounded-xl font-bold transition-all ${
               mode === 'invitation'
                 ? 'bg-white text-brand-700 shadow-sm'
@@ -250,6 +275,20 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
         {/* Form Container Card */}
         <Card className="p-6 sm:p-8 bg-white border-slate-200 shadow-md">
+          {user && mode !== 'invitation' && (
+            <div className="mb-5 p-3.5 rounded-xl bg-brand-50 border border-brand-200 text-xs text-brand-900 flex items-center justify-between gap-3">
+              <span>
+                Signed in as <strong>{user.name}</strong>. Verify your credentials or passcode to continue.
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleSwitchAccount()}
+                className="font-bold text-brand-700 hover:underline shrink-0"
+              >
+                Switch Account
+              </button>
+            </div>
+          )}
           
           {displayError && (
             <div className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700 flex items-center gap-2">
@@ -269,15 +308,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
           {mode === 'passcode' && (
             <PasscodeAccessPanel
               isSubmitting={isSubmitting}
-              onAuthenticate={signInWithPasscode}
+              onAuthenticate={(code) => signInWithPasscode(code, false)}
               onClearError={() => setLocalError(null)}
               onError={setLocalError}
               onSubmittingChange={setIsSubmitting}
               onSuccess={onSuccess}
-              onSwitchToLogin={() => {
-                setMode('login');
-                setLocalError(null);
-              }}
+              onSwitchToLogin={() => switchMode('login')}
             />
           )}
 
@@ -367,8 +403,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
               {mode === 'login' && (
                 <div className="flex items-center justify-between text-sm">
                   <label className="flex items-center gap-2 cursor-pointer text-slate-600 font-medium">
-                    <input type="checkbox" className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500" defaultChecked />
-                    <span>Persist session</span>
+                    <input
+                      type="checkbox"
+                      checked={persistSession}
+                      onChange={(e) => setPersistSession(e.target.checked)}
+                      className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500"
+                    />
+                    <span>Keep me signed in</span>
                   </label>
                   <span className="text-xs text-slate-400">
                     Roles: Elderly, Caretaker, Family
@@ -399,7 +440,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                     Don't have an account?{' '}
                     <button
                       type="button"
-                      onClick={() => { setMode('register'); setLocalError(null); }}
+                      onClick={() => switchMode('register')}
                       className="font-bold text-brand-700 hover:underline"
                     >
                       Register here
@@ -410,7 +451,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                     Already registered?{' '}
                     <button
                       type="button"
-                      onClick={() => { setMode('login'); setLocalError(null); }}
+                      onClick={() => switchMode('login')}
                       className="font-bold text-brand-700 hover:underline"
                     >
                       Sign in here
@@ -452,7 +493,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               <div className="text-center pt-2">
                 <button
                   type="button"
-                  onClick={() => setMode('login')}
+                  onClick={() => switchMode('login')}
                   className="text-xs font-semibold text-slate-500 hover:text-slate-800"
                 >
                   Return to email sign-in

@@ -28,9 +28,9 @@ interface AuthContextType {
   error: string | null;
   
   // Auth methods
-  signIn: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  signIn: (email: string, password: string, persistSession?: boolean) => Promise<{ success: boolean; error?: string }>;
   signUp: (params: { email: string; password: string; fullName: string; role: UserRole; phone?: string }) => Promise<{ success: boolean; error?: string; needsEmailConfirmation?: boolean }>;
-  signInWithPasscode: (passcode: string) => Promise<{ success: boolean; error?: string }>;
+  signInWithPasscode: (passcode: string, persistSession?: boolean) => Promise<{ success: boolean; error?: string }>;
   signOut: () => Promise<void>;
 
   // Profile & Invitation methods
@@ -207,10 +207,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user, elderlyProfile]);
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (email: string, password: string, persistSession: boolean = false) => {
     setError(null);
     setIsLoading(true);
-    const result = await authService.signIn(email, password);
+    const result = await authService.signIn(email, password, persistSession);
     setIsLoading(false);
 
     if (result.error || !result.user) {
@@ -253,10 +253,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true };
   };
 
-  const signInWithPasscode = async (passcode: string) => {
+  const signInWithPasscode = async (passcode: string, persistSession: boolean = false) => {
     setError(null);
     setIsLoading(true);
-    const result = await authService.signInWithPasscode(passcode);
+    const result = await authService.signInWithPasscode(passcode, persistSession);
     setIsLoading(false);
 
     if (result.error || !result.user) {

@@ -79,7 +79,7 @@ export const PasscodeAccessPanel: React.FC<PasscodeAccessPanelProps> = ({
         {isSubmitting ? (
           <span className="text-brand-600 font-bold animate-pulse">Verifying secure passcode...</span>
         ) : (
-          <span>Passcodes are salted and cryptographically hashed. Default profile code: <strong>1234</strong></span>
+          <span>Passcodes are salted and cryptographically hashed. Enter your 4-digit profile passcode.</span>
         )}
       </div>
 

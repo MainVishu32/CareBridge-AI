@@ -58,13 +58,6 @@ const AppContent: React.FC = () => {
     }
   }, [accessibility.fontSize, accessibility.highContrast]);
 
-  // Session persistence route check: if user is logged in and was on auth, move to dashboard
-  useEffect(() => {
-    if (user && view === 'auth') {
-      setView('dashboard');
-    }
-  }, [user, view]);
-
   // Route protection: If user is on dashboard and logs out, redirect to landing
   useEffect(() => {
     if (!user && !isLoading && view === 'dashboard') {
@@ -73,20 +66,17 @@ const AppContent: React.FC = () => {
   }, [user, isLoading, view]);
 
   // Navigation handlers
+  // Always present the requested auth form/passcode screen instead of auto-jumping to a profile.
   const handleOpenAuth = (mode: AuthMode) => {
     setAuthMode(mode);
     setView('auth');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // Always require login (or passcode verification for an active elderly session) before entering the dashboard.
   const handleOpenDashboard = () => {
-    if (user) {
-      setView('dashboard');
-    } else {
-      // Protected route: Prompt login if not authenticated
-      setAuthMode('login');
-      setView('auth');
-    }
+    setAuthMode(user?.role === 'elderly' ? 'passcode' : 'login');
+    setView('auth');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 

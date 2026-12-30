@@ -11,8 +11,71 @@ import {
 
 // Storage keys for session persistence
 const STORAGE_SESSION_KEY = 'carebridge_auth_session';
+const STORAGE_PERSIST_FLAG_KEY = 'carebridge_auth_persist';
 const STORAGE_PROFILES_KEY = 'carebridge_db_profiles';
 const STORAGE_ELDERLY_PROFILES_KEY = 'carebridge_db_elderly_profiles';
+
+const hasLocalStorage = () => typeof localStorage !== 'undefined';
+const hasSessionStorage = () => typeof sessionStorage !== 'undefined';
+
+function saveSession(userProfile: UserProfile, persistSession: boolean = false): void {
+  clearSession();
+  const serialized = JSON.stringify(userProfile);
+
+  if (persistSession && hasLocalStorage()) {
+    localStorage.setItem(STORAGE_SESSION_KEY, serialized);
+    localStorage.setItem(STORAGE_PERSIST_FLAG_KEY, 'true');
+  } else if (hasSessionStorage()) {
+    sessionStorage.setItem(STORAGE_SESSION_KEY, serialized);
+  } else if (hasLocalStorage()) {
+    // Non-browser test environments only provide localStorage
+    localStorage.setItem(STORAGE_SESSION_KEY, serialized);
+  }
+}
+
+function readStoredSession(): { user: UserProfile; isPersisted: boolean } | null {
+  if (hasSessionStorage()) {
+    const tabSession = sessionStorage.getItem(STORAGE_SESSION_KEY);
+    if (tabSession) {
+      try {
+        return { user: JSON.parse(tabSession) as UserProfile, isPersisted: false };
+      } catch {
+        sessionStorage.removeItem(STORAGE_SESSION_KEY);
+      }
+    }
+  }
+
+  if (hasLocalStorage()) {
+    const isPersisted = localStorage.getItem(STORAGE_PERSIST_FLAG_KEY) === 'true';
+    const raw = localStorage.getItem(STORAGE_SESSION_KEY);
+    if (!raw) return null;
+
+    // Never auto-restore legacy/unflagged localStorage sessions from prior visits
+    if (!isPersisted) {
+      localStorage.removeItem(STORAGE_SESSION_KEY);
+      return null;
+    }
+
+    try {
+      return { user: JSON.parse(raw) as UserProfile, isPersisted: true };
+    } catch {
+      clearSession();
+      return null;
+    }
+  }
+
+  return null;
+}
+
+function clearSession(): void {
+  if (hasSessionStorage()) {
+    sessionStorage.removeItem(STORAGE_SESSION_KEY);
+  }
+  if (hasLocalStorage()) {
+    localStorage.removeItem(STORAGE_SESSION_KEY);
+    localStorage.removeItem(STORAGE_PERSIST_FLAG_KEY);
+  }
+}
 
 interface StoredUserProfile extends UserProfile {
   password: string;
@@ -88,9 +151,11 @@ export const authService = {
           role,
           phone,
         };
-        localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(userProfile));
+        saveSession(userProfile, false);
         return { user: userProfile };
       }
+
+      return { user: null, error: 'Registration did not return a user account. Please try again.' };
     }
 
     // Local persistent mode fallback
@@ -111,7 +176,7 @@ export const authService = {
 
     profiles.push({ ...newProfile, password });
     localStorage.setItem(STORAGE_PROFILES_KEY, JSON.stringify(profiles));
-    localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(newProfile));
+    saveSession(newProfile, false);
 
     // If role is elderly, immediately create and store their elderly healthcare profile
     if (role === 'elderly') {
@@ -135,7 +200,7 @@ export const authService = {
   /**
    * User Sign In with Email & Password
    */
-  async signIn(email: string, password: string): Promise<UserAuthResult> {
+  async signIn(email: string, password: string, persistSession: boolean = false): Promise<UserAuthResult> {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
@@ -165,48 +230,18 @@ export const authService = {
           phone: profileData?.phone,
         };
 
-        localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(userProfile));
+        saveSession(userProfile, persistSession);
         return { user: userProfile };
       }
+
+      return { user: null, error: 'Invalid email or password. Please check your credentials.' };
     }
 
-    // Local fallback
+    // Local fallback: strictly verify against registered accounts (no passwordless demo bypass)
     const profiles: StoredUserProfile[] = JSON.parse(localStorage.getItem(STORAGE_PROFILES_KEY) || '[]');
     const found = profiles.find(profile => profile.email.toLowerCase() === email.toLowerCase());
-    
-    // Check against demo accounts if not in custom profiles
+
     if (!found) {
-      if (email.includes('eleanor') || email.includes('senior')) {
-        const elderlyUser: UserProfile = {
-          id: 'usr-elderly-1',
-          name: 'Eleanor Vance',
-          email,
-          role: 'elderly',
-          phone: '+1 (555) 234-8901',
-        };
-        localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(elderlyUser));
-        return { user: elderlyUser };
-      } else if (email.includes('david') || email.includes('family')) {
-        const familyUser: UserProfile = {
-          id: 'usr-family-1',
-          name: 'David Vance',
-          email,
-          role: 'family_member',
-          phone: '+1 (555) 234-8901',
-        };
-        localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(familyUser));
-        return { user: familyUser };
-      } else if (email.includes('maria') || email.includes('caretaker')) {
-        const caretakerUser: UserProfile = {
-          id: 'usr-caretaker-1',
-          name: 'Maria Rodriguez, CNA',
-          email,
-          role: 'caretaker',
-          phone: '+1 (555) 876-4321',
-        };
-        localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(caretakerUser));
-        return { user: caretakerUser };
-      }
       return { user: null, error: 'Invalid email or password. Please check your credentials.' };
     }
 
@@ -215,7 +250,7 @@ export const authService = {
     }
 
     const { password: _, ...userSafe } = found;
-    localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(userSafe));
+    saveSession(userSafe, persistSession);
     return { user: userSafe };
   },
 
@@ -223,31 +258,48 @@ export const authService = {
    * Fast Passcode Authentication for Elderly Profile
    * Verifies against salted cryptographic hash server-side
    */
-  async signInWithPasscode(passcode: string): Promise<PasscodeAuthResult> {
+  async signInWithPasscode(passcode: string, persistSession: boolean = false): Promise<PasscodeAuthResult> {
     if (isSupabaseConfigured && supabase) {
-      const { data: elderlyProfiles } = await supabase
+      const { data: elderlyProfiles, error: profileError } = await supabase
         .from('care_profiles')
         .select('id, owner_id, full_name, date_of_birth, emergency_contact_name, emergency_contact_phone, emergency_contact_relation, created_at, updated_at')
         .limit(1);
 
-      if (elderlyProfiles && elderlyProfiles.length > 0) {
-        const ep = elderlyProfiles[0];
-        const { data: isValid } = await supabase.rpc('verify_elderly_passcode', {
-          p_profile_id: ep.id,
-          p_input_passcode: passcode,
-        });
-
-        if (isValid) {
-          const userProfile: UserProfile = {
-            id: ep.owner_id,
-            name: ep.full_name,
-            email: 'eleanor.vance@carebridge.health',
-            role: 'elderly',
-          };
-          localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(userProfile));
-          return { user: userProfile, elderlyProfile: ep };
-        }
+      if (profileError) {
+        return { user: null, elderlyProfile: null, error: profileError.message };
       }
+
+      if (!elderlyProfiles || elderlyProfiles.length === 0) {
+        return { user: null, elderlyProfile: null, error: 'No elderly healthcare profile is accessible. Please sign in with email and password first.' };
+      }
+
+      const ep = elderlyProfiles[0];
+      const { data: isValid, error: verifyError } = await supabase.rpc('verify_elderly_passcode', {
+        p_profile_id: ep.id,
+        p_input_passcode: passcode,
+      });
+
+      if (verifyError) {
+        return { user: null, elderlyProfile: null, error: verifyError.message };
+      }
+
+      if (!isValid) {
+        return { user: null, elderlyProfile: null, error: 'Incorrect 4-digit passcode. Please try again.' };
+      }
+
+      const userProfile: UserProfile = {
+        id: ep.owner_id,
+        name: ep.full_name,
+        email: '',
+        role: 'elderly',
+        emergencyContact: ep.emergency_contact_name ? {
+          name: ep.emergency_contact_name,
+          relationship: ep.emergency_contact_relation || 'Emergency Contact',
+          phone: ep.emergency_contact_phone || '',
+        } : undefined,
+      };
+      saveSession(userProfile, persistSession);
+      return { user: userProfile, elderlyProfile: ep };
     }
 
     // Local verification with cryptographic salted hash
@@ -276,7 +328,7 @@ export const authService = {
       } : undefined,
     };
 
-    localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(userProfile));
+    saveSession(userProfile, persistSession);
     return { user: userProfile, elderlyProfile: targetProfile };
   },
 
@@ -291,26 +343,31 @@ export const authService = {
         console.warn('Supabase signout notice:', err);
       }
     }
-    localStorage.removeItem(STORAGE_SESSION_KEY);
+    clearSession();
   },
 
   /**
-   * Get Active Session from persistence
+   * Get Active Session only when explicitly persisted or active in current tab.
+   * Never silently restores unflagged localStorage sessions or unverified Supabase caches.
    */
   async getActiveSession(): Promise<UserProfile | null> {
-    const cached = localStorage.getItem(STORAGE_SESSION_KEY);
-    if (!cached) return null;
-    try {
-      const user = JSON.parse(cached) as UserProfile;
-      // Normalization check: if demo user had old id 'usr-101', normalize to 'usr-elderly-1'
-      if (user.id === 'usr-101' && user.role === 'elderly') {
-        user.id = 'usr-elderly-1';
-        localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(user));
+    const stored = readStoredSession();
+    if (!stored) return null;
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { data: { user: authUser }, error } = await supabase.auth.getUser();
+        if (error || !authUser || authUser.id !== stored.user.id) {
+          clearSession();
+          return null;
+        }
+      } catch {
+        clearSession();
+        return null;
       }
-      return user;
-    } catch {
-      return null;
     }
+
+    return stored.user;
   },
 
   // ============================================================================
@@ -660,7 +717,8 @@ export const authService = {
 
     if (error) return { success: false, error: error.message };
     if (data?.role) {
-      localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify({ ...user, role: data.role }));
+      const stored = readStoredSession();
+      saveSession({ ...user, role: data.role }, stored?.isPersisted ?? false);
     }
     return {
       success: true,
